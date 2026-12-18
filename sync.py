@@ -22,11 +22,13 @@ def discover_pdfs(session):
     resp = session.get(SOURCE, timeout=40); resp.raise_for_status()
     soup = BeautifulSoup(resp.content, 'html.parser')
     found = {}
-    # Table rows contain a group label and multiple period links.
-    for tr in soup.find_all('tr'):
-        if GROUP not in tr.get_text(' ', strip=True):
+    for label in soup.select('.grpPeriod[data-grp_period_id]'):
+        if label.get_text(' ', strip=True) != GROUP:
             continue
-        for a in tr.find_all('a', href=True):
+        periods = label.find_next_sibling('div', class_='listPeriod')
+        if periods is None or periods.get('id') != f"listPeriod_{label['data-grp_period_id']}":
+            raise ValueError(f'No matching period list for {GROUP}')
+        for a in periods.find_all('a', href=True):
             url = urljoin(SOURCE, a['href'])
             if '/reports/schedule/Group/' not in url or not url.lower().endswith('.pdf'):
                 continue
@@ -74,6 +76,8 @@ def extract_pdf(data, start):
         day_offset = 0
         for page in pdf.pages:
             table = page.extract_table()
+            if page.page_number == 1 and (not table or table[0] != ['День', 'Интервал', GROUP]):
+                raise ValueError(f'Unexpected group in timetable PDF for {start}')
             rows = []
             for row in table or []:
                 interval = (row[1] or '').replace('–', '-').strip() if len(row) > 1 else ''
